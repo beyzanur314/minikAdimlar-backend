@@ -1,0 +1,78 @@
+package com.juniorscenter.minikadimlar.service.rules;
+
+import com.juniorscenter.minikadimlar.core.crosscuttingconcerns.exceptions.types.BusinessException;
+import com.juniorscenter.minikadimlar.core.crosscuttingconcerns.exceptions.types.NotFoundException;
+import com.juniorscenter.minikadimlar.entity.Content;
+import com.juniorscenter.minikadimlar.entity.enums.ContentAudience;
+import com.juniorscenter.minikadimlar.repository.ContentRepository;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static java.util.stream.Collectors.toList;
+
+@Service
+public class ContentRules {
+    private final MessageSource messageSource;
+    private final ContentRepository contentRepository;
+
+    public ContentRules(MessageSource messageSource, ContentRepository contentRepository) {
+        this.messageSource = messageSource;
+        this.contentRepository = contentRepository;
+    }
+
+    public Content checkIfContentExists(Long id){
+        if (id == null || id <= 0) {
+            throw new BusinessException(msg("validation.invalid"));
+        }
+        return contentRepository.findById(id).
+                orElseThrow(()-> new NotFoundException(msg("content.notFound")));
+    }
+
+    public List<Content> checkIfContentListExists() {
+        return contentRepository.findAll();
+    }
+
+    public List<Content> checkIfContentListByAudienceExists(ContentAudience audience) {
+        return contentRepository.findByContentAudience(audience);
+    }
+
+    public List<Content> checkIfContentListByKeywordExists(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            throw new BusinessException(msg("validation.invalid"));
+        }
+
+        List<Content> allContents = checkIfContentListExists();
+
+        String key = keyword.toLowerCase();
+
+        List<Content> titleMatches = allContents.stream()
+                .filter(c -> c.getTitle() != null && c.getTitle().toLowerCase().contains(key))
+                .toList();
+
+        List<Content> summaryMatches = allContents.stream()
+                .filter(c -> (c.getSummary() != null && c.getSummary().toLowerCase().contains(key))
+                        && !titleMatches.contains(c))
+                .toList();
+
+        List<Content> textMatches = allContents.stream()
+                .filter(c -> (c.getText() != null && c.getText().toLowerCase().contains(key))
+                        && !titleMatches.contains(c)
+                        && !summaryMatches.contains(c))
+                .toList();
+
+        List<Content> filtered = Stream.of(titleMatches, summaryMatches, textMatches)
+                .flatMap(List::stream)
+                .toList();
+
+        return filtered;
+    }
+
+
+    private String msg(String key) {
+        return messageSource.getMessage(key, null, LocaleContextHolder.getLocale());}
+}
